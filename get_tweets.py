@@ -8,28 +8,46 @@ load_dotenv()
 
 # Récupérer la clé API depuis les variables d'environnement
 API_KEY = os.getenv("TWITTER_API_KEY")
-headers = {"X-API-Key": API_KEY}
+
+
+class CollectionError(Exception):
+    """Erreur de collecte affichable sans exposer la réponse ni la clé."""
 
 
 def get_all_tweets(username, max_tweets=10):
+    provider = os.getenv("TWEET_ANALYSIS_PROVIDER", "twitterapi_io")
+    if provider == "blipbird":
+        base_url = "https://api.blipbird.com/twitter/user/last_tweets"
+        key = os.getenv("BLIPBIRD_API_KEY", "").strip()
+        if not key:
+            raise CollectionError("BLIPBIRD_API_KEY manquante.")
+    elif provider == "twitterapi_io":
+        base_url = "https://api.twitterapi.io/twitter/user/last_tweets"
+        key = API_KEY
+    else:
+        raise CollectionError("TWEET_ANALYSIS_PROVIDER inconnu.")
+
+    seen = set()
     all_tweets = []
     cursor = ""
     page = 1
     while len(all_tweets) < max_tweets:
-        base_url = "https://api.twitterapi.io/twitter/user/last_tweets"
-        params = {
-            "userName": username, 
-            "count": 50,  # Maximum par page
-            "cursor": cursor
-        }
-        
-        response = requests.get(base_url, headers=headers, params=params)
-        if response.status_code != 200:
-            print(f"Erreur API: {response.text}")
-            break
-            
-        data = response.json()
-        tweets = data.get("data", {}).get("tweets", [])
+        params = {"userName": username, "cursor": cursor}
+        if provider == "twitterapi_io":
+            params["count"] = 50
+        try:
+            response = requests.get(base_url, headers={"X-API-Key": key}, params=params,
+                                    timeout=30, allow_redirects=False)
+            if response.status_code != 200:
+                raise CollectionError(f"Collecte impossible (HTTP {response.status_code}).")
+            data = response.json()
+        except (requests.RequestException, ValueError):
+            raise CollectionError("Échec de la requête ou réponse illisible.") from None
+
+        result = data.get("data") if isinstance(data, dict) else None
+        tweets = result.get("tweets") if isinstance(result, dict) else None
+        if not isinstance(tweets, list) or not all(isinstance(t, dict) for t in tweets):
+            raise CollectionError("Format de réponse inattendu.")
         if not tweets:
             print(f"📄 Page {page}: Aucun tweet trouvé")
             break
@@ -44,11 +62,15 @@ def get_all_tweets(username, max_tweets=10):
                 break
         
         all_tweets.extend(page_original_tweets)
-        if not data.get("has_next_page", False):
+        # Borner le nombre de pages payantes, même si tous les tweets sont des réponses.
+        if provider == "blipbird" and page >= 3:
+            break
+        if not data.get("has_next_page", False) or len(all_tweets) >= max_tweets:
             break
         cursor = data.get("next_cursor", "")
-        if not cursor:
-            break
+        if not cursor or cursor in seen:
+            raise CollectionError("Pagination interrompue, CSV inchangé.")
+        seen.add(cursor)
         page += 1
     
     return all_tweets[:max_tweets]
@@ -87,7 +109,7 @@ def main(username = "elonmusk" , max_tweets = 10):
     tweets = get_all_tweets(username, max_tweets) 
     if tweets:
         print(f"\n Résultat : {len(tweets)} tweets originaux récupérés pour @{username}")
-        filepath = save_to_csv(tweets, username)
+        return save_to_csv(tweets, username)
         
     else:
         print("Aucun tweet original trouvé")
