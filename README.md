@@ -38,6 +38,13 @@ OPENAI_API_KEY=ta_clé_openai_ici
 TWITTER_API_KEY=ta_clé_twitter_ici
 
 
+TwitterAPI.io a cessé son activité. Pour réactiver la collecte sur une instance privée,
+définis `TWEET_ANALYSIS_PROVIDER=blipbird` et une clé distincte `BLIPBIRD_API_KEY`
+dans le fichier local. La clé seule ne change pas le fournisseur. Chaque clic peut
+facturer jusqu’à trois pages de tweets **avant** le filtrage des réponses et des
+republications. Le CSV contient au plus dix originaux par défaut. Ne partage pas
+l’accès au bouton avec des personnes non autorisées à dépenser ce crédit.
+
 ### 3️⃣ Lancer l'application Streamlit
 
 streamlit run app.py
